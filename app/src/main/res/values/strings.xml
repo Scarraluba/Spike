@@ -1,0 +1,27 @@
+<resources>
+    <string name="app_name">SpikePulse</string>
+    <string name="public_feed_badge">Live Market Quotes</string>
+    <string name="nav_dashboard">Home</string>
+    <string name="nav_markets">Markets</string>
+    <string name="nav_trades">Trades</string>
+    <string name="nav_ai_train">AI Bots</string>
+    <string name="nav_capital">Wallet</string>
+    <string name="notif_channel_trades">Live Trades &amp; Positions</string>
+    <string name="notif_channel_withdrawals">Withdrawals &amp; Profit Goals</string>
+    <string name="notif_channel_alerts">Price Alerts &amp; AI Training</string>
+    <string name="action_undo">Undo</string>
+    <string name="action_redo">Redo</string>
+    <string name="action_refresh">Refresh</string>
+    <string name="action_reconnect">Reconnect</string>
+    <string name="action_load_older">Older Bars</string>
+    <string name="action_add_level">Add Level</string>
+    <string name="filter_all">All</string>
+    <string name="filter_pinned">Favorites</string>
+    <string name="filter_boom">Boom</string>
+    <string name="filter_crash">Crash</string>
+    <string name="search_placeholder">Search Boom, Crash, Volatility, Forex, Gold…</string>
+    <string name="empty_levels_title">No price levels or alerts yet</string>
+    <string name="empty_levels_subtitle">Tap + or long-press the chart to set Support, Resistance, or Price Alerts.</string>
+    <string name="empty_chart_title">Loading market chart</string>
+    <string name="empty_chart_subtitle">Streaming real-time price candles with instant local offline access.</string>
+</resources>

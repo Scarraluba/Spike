@@ -1,0 +1,6 @@
+{
+  "name": "SpikePulse",
+  "description": "Login-free live Deriv Boom and Crash index monitor with smart candle caching, spike telemetry, chart levels, and persistent undo/redo.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
