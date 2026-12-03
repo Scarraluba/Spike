@@ -21,11 +21,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
 
-    env:
-      ANDROID_HOME: /usr/local/lib/android/sdk
-      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
-      JAVA_HOME: ''
-
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -37,54 +32,31 @@ jobs:
           java-version: '17'
           cache: gradle
 
-      - name: Install Android SDK packages
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install required Android SDK packages
         shell: bash
         run: |
           set -euo pipefail
-
-          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-
-          if [[ ! -x "$SDKMANAGER" ]]; then
-            SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" \
-              -type f -name sdkmanager -print -quit)"
-          fi
-
-          if [[ -z "$SDKMANAGER" || ! -x "$SDKMANAGER" ]]; then
-            echo "::error::Could not locate sdkmanager"
-            exit 1
-          fi
-
-          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
-          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-
-          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
-          "$SDKMANAGER" --install \
+          sdkmanager --install \
             "platform-tools" \
-            "platforms;android-35" \
-            "build-tools;35.0.0"
+            "platforms;android-36" \
+            "build-tools;36.0.0"
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
 
-      - name: Extract project ZIP
+      - name: Locate Android project
+        id: locate
         shell: bash
         run: |
           set -euo pipefail
 
-          if [[ -f "SpikePilot_V1_Android_Java.zip" ]]; then
-            unzip -oq "SpikePilot_V1_Android_Java.zip" -d .
-          elif [[ -f "SpikePilot.zip" ]]; then
-            unzip -oq "SpikePilot.zip" -d .
-          fi
-
-          PROJECT_DIR=""
-
-          if [[ -d "SpikePilot" ]]; then
-            PROJECT_DIR="SpikePilot"
+          if [[ -f "settings.gradle.kts" || -f "settings.gradle" ]]; then
+            PROJECT_DIR="."
           else
-            PROJECT_DIR="$(
-              find . -mindepth 2 -maxdepth 3 -type f \
-                -name "settings.gradle*" \
-                -printf '%h\n' |
-              head -n 1
-            )"
+            PROJECT_DIR="$(find . -mindepth 2 -maxdepth 4 -type f \
+              \( -name 'settings.gradle.kts' -o -name 'settings.gradle' \) \
+              -printf '%h\n' | sort -u | head -n 1)"
           fi
 
           if [[ -z "$PROJECT_DIR" || ! -d "$PROJECT_DIR" ]]; then
@@ -93,83 +65,55 @@ jobs:
             exit 1
           fi
 
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Detected project: $PROJECT_DIR"
+          echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+          echo "Detected Android project: $PROJECT_DIR"
 
-      - name: Inspect project structure
+      - name: Validate Android project
+        working-directory: ${{ steps.locate.outputs.project_dir }}
         shell: bash
         run: |
           set -euo pipefail
-
-          echo "Project files:"
-          find "$PROJECT_DIR" -maxdepth 3 -type f | sort | head -200
-
-          if [[ ! -f "$PROJECT_DIR/settings.gradle" &&
-                ! -f "$PROJECT_DIR/settings.gradle.kts" ]]; then
-            echo "::error::Missing root settings.gradle or settings.gradle.kts"
-            exit 1
-          fi
-
-          if [[ ! -f "$PROJECT_DIR/build.gradle" &&
-                ! -f "$PROJECT_DIR/build.gradle.kts" ]]; then
-            echo "::error::Missing root build.gradle or build.gradle.kts"
-            exit 1
-          fi
-
-          if [[ ! -f "$PROJECT_DIR/app/build.gradle" &&
-                ! -f "$PROJECT_DIR/app/build.gradle.kts" ]]; then
-            echo "::error::Missing app/build.gradle or app/build.gradle.kts"
-            exit 1
-          fi
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
-
-      - name: Generate Gradle wrapper if missing
-        working-directory: ${{ env.PROJECT_DIR }}
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          if [[ ! -f "gradlew" ]]; then
-            gradle wrapper --gradle-version 8.9
-          fi
-
-          chmod +x gradlew
+          test -f gradlew
+          test -f settings.gradle.kts -o -f settings.gradle
+          test -f build.gradle.kts -o -f build.gradle
+          test -f app/build.gradle.kts -o -f app/build.gradle
 
       - name: Build debug APK
-        working-directory: ${{ env.PROJECT_DIR }}
+        working-directory: ${{ steps.locate.outputs.project_dir }}
         shell: bash
         run: |
           set -euo pipefail
+          chmod +x gradlew
           ./gradlew --no-daemon --stacktrace assembleDebug
 
       - name: Locate and verify APK
+        id: apk
+        working-directory: ${{ steps.locate.outputs.project_dir }}
         shell: bash
         run: |
           set -euo pipefail
 
-          APK="$(
-            find "$PROJECT_DIR/app/build/outputs/apk" \
-              -type f -name '*.apk' -print -quit
-          )"
+          mapfile -t APKS < <(
+            find app/build/outputs/apk -type f -name '*.apk' -print 2>/dev/null | sort
+          )
 
-          if [[ -z "$APK" || ! -s "$APK" ]]; then
+          if [[ ${#APKS[@]} -eq 0 ]]; then
             echo "::error::APK was not generated"
-            find "$PROJECT_DIR" -type f -name '*.apk' -print
+            find . -type f -name '*.apk' -print
             exit 1
           fi
 
-          echo "APK_PATH=$APK" >> "$GITHUB_ENV"
-          echo "Verified APK:"
+          APK="${APKS[0]}"
+          test -s "$APK"
+
+          APK_ABS="$(readlink -f "$APK")"
+          echo "apk_path=$APK_ABS" >> "$GITHUB_OUTPUT"
           ls -lh "$APK"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: SpikePilot-debug-apk
-          path: ${{ env.APK_PATH }}
+          path: ${{ steps.apk.outputs.apk_path }}
           if-no-files-found: error
           retention-days: 14
