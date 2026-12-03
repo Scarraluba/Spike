@@ -88,6 +88,24 @@ jobs:
           chmod +x gradlew
           echo "Gradle wrapper and Android app module are present."
 
+      - name: Create debug signing keystore
+        working-directory: ${{ steps.locate.outputs.project_dir }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! -f debug.keystore ]]; then
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          test -s debug.keystore
+
       - name: Build debug APK
         working-directory: ${{ steps.locate.outputs.project_dir }}
         shell: bash
