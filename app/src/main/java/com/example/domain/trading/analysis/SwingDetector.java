@@ -5,7 +5,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-/** Detects confirmed Williams-style fractal swing points without future-data leakage. */
+/** Detects confirmed, alternating HIGH-to-LOW swing points without future-data leakage. */
 public final class SwingDetector {
     /** Describes the type of a detected pivot. */
     public enum Type { HIGH, LOW }
@@ -24,45 +24,134 @@ public final class SwingDetector {
             this.price = price;
             this.type = type;
         }
+
         /** Returns the pivot candle index. */
         public int getIndex() { return index; }
+
         /** Returns the confirmation candle index. */
         public int getConfirmedAtIndex() { return confirmedAtIndex; }
+
         /** Returns the pivot price. */
         public double getPrice() { return price; }
+
         /** Returns HIGH or LOW. */
         public Type getType() { return type; }
     }
 
-    /** Creates a swing detector. */
-    public SwingDetector() {}
+    private final int globalBars;
+
+    /** Creates a detector using two candles on each side of every pivot. */
+    public SwingDetector() {
+        this(2);
+    }
 
     /**
-     * Detects pivots using bars on both sides. A pivot at i is only returned once
-     * bars through i + strength are present, so callers must use confirmedAtIndex.
+     * Creates a detector with a configurable number of candles on each side.
+     *
+     * @param globalBars required candles before and after the pivot
+     */
+    public SwingDetector(int globalBars) {
+        if (globalBars < 1) {
+            throw new IllegalArgumentException("globalBars must be at least 1");
+        }
+        this.globalBars = globalBars;
+    }
+
+    /** Returns the configured number of candles required on each side. */
+    public int getGlobalBars() {
+        return globalBars;
+    }
+
+    /**
+     * Detects a strict HIGH, LOW, HIGH, LOW sequence.
+     * Consecutive pivots of the same type are never emitted: a more extreme
+     * candidate replaces the previous pivot of that type instead.
+     *
+     * @param candles chronological candles, oldest first
+     * @param strength number of candles required on each side of a pivot
+     * @return confirmed alternating swing points in chronological order
      */
     public List<SwingPoint> detect(List<Candle> candles, int strength) {
-        if (candles == null) throw new IllegalArgumentException("candles cannot be null");
-        if (strength < 1) throw new IllegalArgumentException("strength must be at least 1");
+        if (candles == null) {
+            throw new IllegalArgumentException("candles cannot be null");
+        }
+        if (strength < 1) {
+            throw new IllegalArgumentException("strength must be at least 1");
+        }
+
         List<SwingPoint> result = new ArrayList<>();
+        Type expected = Type.HIGH;
+
         for (int i = strength; i + strength < candles.size(); i++) {
             Candle pivot = candles.get(i);
-            boolean high = true;
-            boolean low = true;
+            boolean isHigh = true;
+            boolean isLow = true;
+
             for (int j = i - strength; j <= i + strength; j++) {
-                if (j == i) continue;
-                if (pivot.getHigh() <= candles.get(j).getHigh()) high = false;
-                if (pivot.getLow() >= candles.get(j).getLow()) low = false;
-                if (!high && !low) break;
+                if (j == i) {
+                    continue;
+                }
+                if (pivot.getHigh() <= candles.get(j).getHigh()) {
+                    isHigh = false;
+                }
+                if (pivot.getLow() >= candles.get(j).getLow()) {
+                    isLow = false;
+                }
+                if (!isHigh && !isLow) {
+                    break;
+                }
             }
-            if (high) result.add(new SwingPoint(i, i + strength, pivot.getHigh(), Type.HIGH));
-            if (low) result.add(new SwingPoint(i, i + strength, pivot.getLow(), Type.LOW));
+
+            if (!isHigh && !isLow) {
+                continue;
+            }
+
+            // An outside candle can qualify as both; select the type required
+            // by the sequence so the output can never contain duplicate types.
+            Type candidateType = expected;
+            if (candidateType == Type.HIGH && !isHigh) {
+                continue;
+            }
+            if (candidateType == Type.LOW && !isLow) {
+                continue;
+            }
+
+            SwingPoint candidate = new SwingPoint(
+                    i,
+                    i + strength,
+                    candidateType == Type.HIGH ? pivot.getHigh() : pivot.getLow(),
+                    candidateType
+            );
+
+            if (result.isEmpty()) {
+                result.add(candidate);
+                expected = Type.LOW;
+                continue;
+            }
+
+            SwingPoint previous = result.get(result.size() - 1);
+            boolean moreExtreme = candidateType == Type.HIGH
+                    ? candidate.getPrice() > previous.getPrice()
+                    : candidate.getPrice() < previous.getPrice();
+
+            // If another same-type candidate appears before the opposite
+            // swing, retain only the more extreme pivot.
+            if (previous.getType() == candidateType) {
+                if (moreExtreme) {
+                    result.set(result.size() - 1, candidate);
+                }
+                continue;
+            }
+
+            result.add(candidate);
+            expected = candidateType == Type.HIGH ? Type.LOW : Type.HIGH;
         }
+
         return Collections.unmodifiableList(result);
     }
 
-    /** Detects standard five-bar fractals. */
+    /** Detects swings using this detector's configured global bar setting. */
     public List<SwingPoint> detect(List<Candle> candles) {
-        return detect(candles, 2);
+        return detect(candles, globalBars);
     }
 }
