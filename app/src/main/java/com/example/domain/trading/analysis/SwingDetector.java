@@ -80,7 +80,6 @@ public final class SwingDetector {
         }
 
         List<SwingPoint> result = new ArrayList<>();
-        Type expected = Type.HIGH;
 
         for (int i = strength; i + strength < candles.size(); i++) {
             Candle pivot = candles.get(i);
@@ -106,45 +105,55 @@ public final class SwingDetector {
                 continue;
             }
 
-            // An outside candle can qualify as both; select the type required
-            // by the sequence so the output can never contain duplicate types.
-            Type candidateType = expected;
-            if (candidateType == Type.HIGH && !isHigh) {
-                continue;
-            }
-            if (candidateType == Type.LOW && !isLow) {
-                continue;
+            Type candidateType;
+            if (result.isEmpty()) {
+                // The required sequence always starts with a HIGH.
+                if (!isHigh) {
+                    continue;
+                }
+                candidateType = Type.HIGH;
+            } else {
+                Type previousType = result.get(result.size() - 1).getType();
+                Type nextType = previousType == Type.HIGH ? Type.LOW : Type.HIGH;
+
+                // Prefer the opposite type when an outside candle qualifies
+                // as both a high and a low.
+                if (nextType == Type.HIGH && isHigh) {
+                    candidateType = Type.HIGH;
+                } else if (nextType == Type.LOW && isLow) {
+                    candidateType = Type.LOW;
+                } else if (previousType == Type.HIGH && isHigh) {
+                    candidateType = Type.HIGH;
+                } else if (previousType == Type.LOW && isLow) {
+                    candidateType = Type.LOW;
+                } else {
+                    continue;
+                }
             }
 
+            double candidatePrice = candidateType == Type.HIGH
+                    ? pivot.getHigh() : pivot.getLow();
             SwingPoint candidate = new SwingPoint(
-                    i,
-                    i + strength,
-                    candidateType == Type.HIGH ? pivot.getHigh() : pivot.getLow(),
-                    candidateType
-            );
+                    i, i + strength, candidatePrice, candidateType);
 
             if (result.isEmpty()) {
                 result.add(candidate);
-                expected = Type.LOW;
                 continue;
             }
 
-            SwingPoint previous = result.get(result.size() - 1);
-            boolean moreExtreme = candidateType == Type.HIGH
-                    ? candidate.getPrice() > previous.getPrice()
-                    : candidate.getPrice() < previous.getPrice();
+            int lastIndex = result.size() - 1;
+            SwingPoint previous = result.get(lastIndex);
 
-            // If another same-type candidate appears before the opposite
-            // swing, retain only the more extreme pivot.
             if (previous.getType() == candidateType) {
+                boolean moreExtreme = candidateType == Type.HIGH
+                        ? candidate.getPrice() > previous.getPrice()
+                        : candidate.getPrice() < previous.getPrice();
                 if (moreExtreme) {
-                    result.set(result.size() - 1, candidate);
+                    result.set(lastIndex, candidate);
                 }
-                continue;
+            } else {
+                result.add(candidate);
             }
-
-            result.add(candidate);
-            expected = candidateType == Type.HIGH ? Type.LOW : Type.HIGH;
         }
 
         return Collections.unmodifiableList(result);
